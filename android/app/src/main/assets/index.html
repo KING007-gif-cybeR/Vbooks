@@ -1,0 +1,43 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Timbuktu Books Demo</title><link rel="stylesheet" href="style.css">
+<style>header{flex-wrap:wrap;gap:10px}.cover{cursor:pointer}.grid{gap:14px}.buy{flex-direction:column;align-items:flex-start;gap:8px}.demo{background:#fff3cd;text-align:center;padding:8px;font-size:12px}.detail .cover{max-width:260px;cursor:default}</style></head><body>
+<div class="demo">Demo: sample books only. Nothing is sent or charged.</div>
+<header><a class="brand" href="#/">◉ Timbuktu</a><nav><a href="#/">Books</a><a href="#/cart">Bag (<span id="count">0</span>)</a><a href="#/orders">Orders</a></nav></header>
+<main id="main"></main>
+<footer><b>Timbuktu</b><p>Stories, knowledge and new worlds.</p><small>South African rand · ZAR</small></footer>
+<script>
+// All books are invented sample data.
+const books=[
+ ["The Salt Road","A. Sample","Fiction",189,"#315b4d","A caravan, a missing map and a long walk home."],
+ ["Lanterns at Dusk","B. Example","Fiction",165,"#7a4b36","Three sisters keep a night market alive."],
+ ["Small Business, Big Heart","C. Placeholder","Business",240,"#2f4466","A practical guide to starting from your kitchen table."],
+ ["Count the Stars","D. Demo","Children",120,"#5b3f6b","A bedtime counting book."],
+ ["Code Before Breakfast","E. Tester","Technology",310,"#244b55","Short daily lessons for new programmers."],
+ ["Rivers Remember","F. Specimen","History",275,"#6b5a2a","A story of towns that grew beside water."]
+].map(([title,author,cat,price,colour,about],id)=>({id,title,author,cat,price,colour,about}));
+const cart={},orders=[],main=document.getElementById("main");
+let query="";
+const rand=n=>"R "+n.toFixed(2);
+const total=()=>books.reduce((s,b)=>s+b.price*(cart[b.id]||0),0);
+const items=()=>books.filter(b=>cart[b.id]);
+const cover=b=>`<a class="cover" style="background:${b.colour}" href="#/book/${b.id}"><strong>${b.title}</strong><small>${b.author}</small></a>`;
+function grid(list){
+ return list.map(b=>`<article>${cover(b)}<h3>${b.title}</h3><p>${b.author}</p><div class="buy"><b>${rand(b.price)}</b><button onclick="add(${b.id},this)">Add to bag</button></div></article>`).join("")||"<p>No books found.</p>";
+}
+const match=cat=>books.filter(b=>(!cat||b.cat===cat)&&(b.title+" "+b.author).toLowerCase().includes(query.toLowerCase()));
+function count(){document.getElementById("count").textContent=Object.values(cart).reduce((a,b)=>a+b,0)}
+function add(id,button){cart[id]=(cart[id]||0)+1;count();button.textContent="Added ✓"}
+function remove(id){delete cart[id];count();render()}
+function place(){orders.unshift({total:total(),n:orders.length+1});for(const k in cart)delete cart[k];count();location.hash="#/orders"}
+function render(){
+ const [,page="",arg]=location.hash.split("/");
+ if(page==="book"){const b=books[arg];main.innerHTML=`<section class="detail">${cover(b)}<small>${b.cat}</small><h1>${b.title}</h1><p>by ${b.author}</p><h2>${rand(b.price)}</h2><p>${b.about}</p><button onclick="add(${b.id},this)">Add to bag</button></section>`}
+ else if(page==="cart"){main.innerHTML="<h1>Your bag</h1>"+(items().map(b=>`<div class="line"><span>${b.title} × ${cart[b.id]}</span><b>${rand(b.price*cart[b.id])}</b><button class="plain" onclick="remove(${b.id})">Remove</button></div>`).join("")||"<p>Your bag is empty.</p>")+`<h2>Subtotal ${rand(total())}</h2>`+(items().length?'<a class="button" href="#/checkout">Checkout</a>':"")}
+ else if(page==="checkout"&&items().length){main.innerHTML=`<section class="form"><h1>Demo checkout</h1><p>Total: ${rand(total())}</p><p>Deliver to: Demo Customer, 1 Example Street</p><button onclick="place()">Place demo order</button></section>`}
+ else if(page==="orders"){main.innerHTML="<h1>My orders</h1>"+(orders.map(o=>`<article class="line"><span>Demo order ${o.n} · placed</span><b>${rand(o.total)}</b></article>`).join("")||"<p>No orders yet.</p>")}
+ else{const cat=page==="category"?arg:"";
+  main.innerHTML=`<section class="hero"><div><small>A WORLD OF STORIES</small><h1>Find your next<br><em>great read.</em></h1><input id="q" placeholder="Search title or author"></div></section><div class="chips"><a href="#/">All books</a>${[...new Set(books.map(b=>b.cat))].map(c=>`<a href="#/category/${c}">${c}</a>`).join("")}</div><h2>${cat||"Books worth your time"}</h2><section class="grid" id="grid">${grid(match(cat))}</section>`;
+  const q=document.getElementById("q");q.value=query;q.oninput=()=>{query=q.value;document.getElementById("grid").innerHTML=grid(match(cat))}}
+ window.scrollTo(0,0);
+}
+window.onhashchange=render;render();
+</script></body></html>
