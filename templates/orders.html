@@ -1,0 +1,1 @@
+{% extends 'base.html' %}{% block content %}<h1>My orders</h1>{% for o in orders %}<article class="line"><span>{{o.created_at}} · {{o.status}}</span><b>R {{'%.2f'|format(o.total_amount)}}</b></article>{% else %}<p>No orders yet.</p>{% endfor %}{% endblock %}
