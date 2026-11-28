@@ -36,6 +36,13 @@ def index():
     cats=db.table("categories").select("*").order("name").execute().data
     return render_template("index.html",books=books,categories=cats)
 
+@app.get("/books/<book_id>")
+@ready
+def book_detail(book_id):
+    book=db.table("books").select("*,categories(name)").eq("id",book_id).eq("is_active",True).maybe_single().execute().data
+    if not book: return render_template("404.html"),404
+    return render_template("book.html",book=book)
+
 @app.get("/search")
 @ready
 def search():
