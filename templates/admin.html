@@ -1,1 +1,21 @@
-{% extends 'base.html' %}{% block content %}<h1>Manage books</h1><section class="form"><form method="post"><label>Title<input name="title" required></label><label>Author<input name="author" required></label><label>Price<input name="price" type="number" min="0" step=".01" required></label><label>Stock<input name="stock" type="number" min="0" required></label><label>Category<select name="category"><option value="">None</option>{% for c in categories %}<option value="{{c.id}}">{{c.name}}</option>{% endfor %}</select></label><label>Cover URL<input name="cover_url"></label><label>Description<textarea name="description"></textarea></label><button>Add book</button></form></section>{% for b in books %}<p class="line">{{b.title}} — R {{b.price}}</p>{% endfor %}{% endblock %}
+{% extends 'base.html' %}
+{% block title %}Admin · Timbuktu{% endblock %}
+{% block content %}
+<section class="admin-head"><div><small>STORE MANAGEMENT</small><h1>Book catalogue</h1><p>Add, update or remove books from your storefront.</p></div><a class="button" href="{{ url_for('index') }}">View storefront</a></section>
+<section class="form admin-form"><h2>Add a new book</h2>
+<form method="post" enctype="multipart/form-data">
+<label>Book title<input name="title" required maxlength="180"></label>
+<label>Author<input name="author" required maxlength="160"></label>
+<div class="form-row"><label>Price (ZAR)<input name="price" type="number" min="0" step="0.01" required></label><label>Stock quantity<input name="stock" type="number" min="0" step="1" required></label></div>
+<label>Category<select name="category"><option value="">Uncategorised</option>{% for c in categories %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}</select></label>
+<label>Cover image <span class="muted">(JPG, PNG or WebP · max 5 MB)</span><input name="cover" type="file" accept="image/jpeg,image/png,image/webp"></label>
+<label>Or use an existing cover URL<input name="cover_url" type="url" placeholder="https://…"></label>
+<label>Description<textarea name="description" rows="4"></textarea></label>
+<button type="submit">Add book to store</button></form></section>
+<section class="admin-list"><div class="section-heading"><h2>Your books</h2><span>{{ books|length }} total</span></div>
+{% for b in books %}<article class="admin-book">
+{% if b.cover_url %}<img src="{{ b.cover_url }}" alt="" class="admin-thumb">{% else %}<div class="admin-thumb placeholder">T</div>{% endif %}
+<div class="admin-book-info"><strong>{{ b.title }}</strong><span>{{ b.author }}</span><span>R {{ '%.2f'|format(b.price) }} · {{ b.stock_quantity }} in stock · {% if b.is_active %}Published{% else %}Hidden{% endif %}</span></div>
+<div class="admin-actions"><a class="button secondary" href="{{ url_for('edit_book', book_id=b.id) }}">Edit</a>{% if b.is_active %}<form method="post" action="{{ url_for('delete_book', book_id=b.id) }}" onsubmit="return confirm('Remove this book from the public catalogue?')"><button class="danger-button" type="submit">Remove</button></form>{% endif %}</div>
+</article>{% else %}<p>No books yet. Add your first title above.</p>{% endfor %}</section>
+{% endblock %}
