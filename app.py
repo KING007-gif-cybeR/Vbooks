@@ -13,12 +13,14 @@ from werkzeug.utils import secure_filename
 load_dotenv()
 app = Flask(__name__)
 app.secret_key = os.getenv("FLASK_SECRET_KEY", "dev-only-change-me")
-app.config["MAX_CONTENT_LENGTH"] = 6 * 1024 * 1024
+app.config["MAX_CONTENT_LENGTH"] = 55 * 1024 * 1024
 
 SUPABASE_URL = os.getenv("SUPABASE_URL", "").rstrip("/")
 SUPABASE_KEY = os.getenv("SUPABASE_ANON_KEY")
 db = create_client(SUPABASE_URL, SUPABASE_KEY) if SUPABASE_URL and SUPABASE_KEY else None
 COVER_BUCKET = "book-covers"
+PDF_BUCKET = "digital-books"
+MAX_PDF_SIZE = 50 * 1024 * 1024
 ALLOWED_COVERS = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}
 
 def ready(fn):
@@ -87,6 +89,28 @@ def upload_cover(file):
         detail = exc.read(500).decode("utf-8", "replace")
         raise ValueError(f"Cover upload failed: {detail}") from exc
     return f"{SUPABASE_URL}/storage/v1/object/public/{COVER_BUCKET}/{quote(path, safe='/')}"
+
+def upload_digital_pdf(file, book_id):
+    if not file or not file.filename:
+        return None
+    if not file.filename.lower().endswith(".pdf") or (file.mimetype or "").lower() != "application/pdf":
+        raise ValueError("Digital book must be a PDF file.")
+    data = file.read(MAX_PDF_SIZE + 1)
+    if not data or len(data) > MAX_PDF_SIZE or not data.startswith(b"%PDF-"):
+        raise ValueError("PDF must be a valid file smaller than 50 MB.")
+    path = f"{book_id}/book.pdf"
+    endpoint = f"{SUPABASE_URL}/storage/v1/object/{PDF_BUCKET}/{quote(path, safe='/')}"
+    req = urllib.request.Request(endpoint, data=data, method="POST",
+        headers={"apikey": SUPABASE_KEY, "Authorization": f"Bearer {session.get('access_token')}",
+                 "Content-Type": "application/pdf", "x-upsert": "true"})
+    try:
+        with urllib.request.urlopen(req, timeout=120) as response:
+            if response.status not in (200, 201):
+                raise ValueError("PDF upload failed.")
+    except urllib.error.HTTPError as exc:
+        detail = exc.read(500).decode("utf-8", "replace")
+        raise ValueError(f"PDF upload failed: {detail}") from exc
+    return path
 
 @app.context_processor
 def globals():
@@ -215,8 +239,40 @@ def orders():
     if not session.get("user"):
         return redirect(url_for("login"))
     db.postgrest.auth(session["access_token"])
-    rows = db.table("orders").select("*,order_items(*)").eq("user_id", session["user"]["id"]).order("created_at", desc=True).execute().data
+    rows = db.table("orders").select("*,order_items(*,books(id,title,pdf_path))").eq("user_id", session["user"]["id"]).order("created_at", desc=True).execute().data
     return render_template("orders.html", orders=rows)
+
+@app.get("/download/<book_id>")
+@ready
+def download_digital_book(book_id):
+    current = session.get("user")
+    token = session.get("access_token")
+    if not current or not token:
+        return redirect(url_for("login"))
+    try:
+        db.postgrest.auth(token)
+        paid_orders = db.table("orders").select("id").eq("user_id", current["id"]).eq("status", "paid").execute().data
+        order_ids = [o["id"] for o in paid_orders]
+        if not order_ids:
+            flash("A completed payment is required before downloading this book.", "warning")
+            return redirect(url_for("orders"))
+        purchase = db.table("order_items").select("id").eq("book_id", book_id).in_("order_id", order_ids).limit(1).execute().data
+        book = db.table("books").select("pdf_path,title").eq("id", book_id).maybe_single().execute().data
+        if not purchase or not book or not book.get("pdf_path"):
+            flash("This digital book is not available for download on your account.", "warning")
+            return redirect(url_for("orders"))
+        endpoint = f"{SUPABASE_URL}/storage/v1/object/sign/{PDF_BUCKET}/{quote(book['pdf_path'], safe='/')}"
+        req = urllib.request.Request(endpoint, data=b'{"expiresIn":300}', method="POST",
+            headers={"apikey": SUPABASE_KEY, "Authorization": f"Bearer {token}", "Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=30) as response:
+            signed = __import__("json").loads(response.read().decode("utf-8"))
+        signed_path = signed.get("signedURL") or signed.get("signedUrl")
+        if not signed_path:
+            raise ValueError("Could not create a secure download link.")
+        return redirect(signed_path if signed_path.startswith("http") else f"{SUPABASE_URL}/storage/v1{signed_path}")
+    except Exception:
+        flash("Download link could not be created. Please try again.", "danger")
+        return redirect(url_for("orders"))
 
 @app.route("/admin", methods=["GET", "POST"])
 @ready
@@ -226,8 +282,11 @@ def admin_books():
     cats = db.table("categories").select("*").order("name").execute().data
     if request.method == "POST":
         try:
+            book_id = str(uuid.uuid4())
             cover_url = upload_cover(request.files.get("cover")) or request.form.get("cover_url", "").strip() or None
+            pdf_path = upload_digital_pdf(request.files.get("digital_pdf"), book_id)
             db.table("books").insert({
+                "id": book_id, "pdf_path": pdf_path,
                 "title": request.form["title"].strip(), "author": request.form["author"].strip(),
                 "description": request.form.get("description", "").strip() or None,
                 "price": float(request.form["price"]), "stock_quantity": int(request.form["stock"]),
@@ -251,8 +310,9 @@ def edit_book(book_id):
     if request.method == "POST":
         try:
             cover_url = upload_cover(request.files.get("cover")) or request.form.get("cover_url", "").strip() or book.get("cover_url")
+            pdf_path = upload_digital_pdf(request.files.get("digital_pdf"), book_id) or book.get("pdf_path")
             db.table("books").update({
-                "title": request.form["title"].strip(), "author": request.form["author"].strip(),
+                "pdf_path": pdf_path, "title": request.form["title"].strip(), "author": request.form["author"].strip(),
                 "description": request.form.get("description", "").strip() or None,
                 "price": float(request.form["price"]), "stock_quantity": int(request.form["stock"]),
                 "category_id": request.form.get("category") or None, "cover_url": cover_url,
