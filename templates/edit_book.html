@@ -9,6 +9,8 @@
 <label>Category<select name="category"><option value="">Uncategorised</option>{% for c in categories %}<option value="{{ c.id }}" {% if c.id == book.category_id %}selected{% endif %}>{{ c.name }}</option>{% endfor %}</select></label>
 {% if book.cover_url %}<img class="edit-cover" src="{{ book.cover_url }}" alt="Current cover">{% endif %}
 <label>Replace cover image<input name="cover" type="file" accept="image/jpeg,image/png,image/webp"></label>
+<label>Digital book PDF <span class="muted">(PDF · max 50 MB · leave empty to keep current file)</span><input name="digital_pdf" type="file" accept="application/pdf,.pdf"></label>
+{% if book.pdf_path %}<p class="muted">A digital PDF is attached to this book.</p>{% else %}<p class="muted">No digital PDF attached yet.</p>{% endif %}
 <label>Or update cover URL<input name="cover_url" type="url" value="{{ book.cover_url or '' }}"></label>
 <label>Description<textarea name="description" rows="5">{{ book.description or '' }}</textarea></label>
 <label class="check-label"><input type="checkbox" name="is_active" {% if book.is_active %}checked{% endif %}> Visible in public catalogue</label>
