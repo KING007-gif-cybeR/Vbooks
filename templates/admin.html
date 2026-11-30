@@ -9,6 +9,7 @@
 <div class="form-row"><label>Price (ZAR)<input name="price" type="number" min="0" step="0.01" required></label><label>Stock quantity<input name="stock" type="number" min="0" step="1" required></label></div>
 <label>Category<select name="category"><option value="">Uncategorised</option>{% for c in categories %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}</select></label>
 <label>Cover image <span class="muted">(JPG, PNG or WebP · max 5 MB)</span><input name="cover" type="file" accept="image/jpeg,image/png,image/webp"></label>
+<label>Digital book PDF <span class="muted">(PDF · max 50 MB · private customer download)</span><input name="digital_pdf" type="file" accept="application/pdf,.pdf"></label>
 <label>Or use an existing cover URL<input name="cover_url" type="url" placeholder="https://…"></label>
 <label>Description<textarea name="description" rows="4"></textarea></label>
 <button type="submit">Add book to store</button></form></section>
