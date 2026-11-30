@@ -1,1 +1,14 @@
-{% extends 'base.html' %}{% block content %}<h1>My orders</h1>{% for o in orders %}<article class="line"><span>{{o.created_at}} · {{o.status}}</span><b>R {{'%.2f'|format(o.total_amount)}}</b></article>{% else %}<p>No orders yet.</p>{% endfor %}{% endblock %}
+{% extends 'base.html' %}
+{% block content %}
+<h1>My orders</h1>
+{% for o in orders %}
+<article class="line"><span>{{o.created_at}} · {{o.status}}</span><b>R {{'%.2f'|format(o.total_amount)}}</b></article>
+{% for item in o.order_items %}
+<div class="line"><span>{{ item.title_snapshot }}</span>
+{% if o.status == 'paid' and item.books and item.books.pdf_path %}
+<a class="button" href="{{ url_for('download_digital_book', book_id=item.books.id) }}">Download PDF</a>
+{% endif %}
+</div>
+{% endfor %}
+{% else %}<p>No orders yet.</p>{% endfor %}
+{% endblock %}
