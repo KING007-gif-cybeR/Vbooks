@@ -9,11 +9,38 @@ from flask import Flask, render_template, request, redirect, url_for, session, f
 from dotenv import load_dotenv
 from supabase import create_client
 from werkzeug.utils import secure_filename
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 load_dotenv()
 app = Flask(__name__)
 app.secret_key = os.getenv("FLASK_SECRET_KEY", "dev-only-change-me")
 app.config["MAX_CONTENT_LENGTH"] = 55 * 1024 * 1024
+
+# Render terminates TLS at its edge proxy. Trust only the forwarded scheme so
+# Flask can issue Secure cookies while the public connection remains HTTPS.
+app.wsgi_app = ProxyFix(app.wsgi_app, x_proto=1)
+app.config.update(
+    SESSION_COOKIE_SECURE=True,
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+)
+
+@app.after_request
+def apply_security_headers(response):
+    # Never cache account, cart, checkout, admin, order, or download responses.
+    # Public static assets may be cached briefly; Cloudflare can cache these too.
+    if request.endpoint == "static":
+        response.headers["Cache-Control"] = "public, max-age=3600, stale-while-revalidate=86400"
+    else:
+        response.headers["Cache-Control"] = "private, no-store, max-age=0"
+        response.headers["Pragma"] = "no-cache"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    if request.is_secure:
+        response.headers["Strict-Transport-Security"] = "max-age=31536000"
+    return response
 
 SUPABASE_URL = os.getenv("SUPABASE_URL", "").rstrip("/")
 SUPABASE_KEY = os.getenv("SUPABASE_ANON_KEY")
