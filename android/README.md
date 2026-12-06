@@ -1,27 +1,42 @@
-# Timbuktu Android Demo
+# Timbuktu Books — Android Test App
 
-This is an Android WebView wrapper for the live Timbuktu Books website:
-https://timbuktu-books.onrender.com/
+The Android app is a branded WebView companion for the Timbuktu Books website.
 
-It is a demo companion app, not an offline/native rewrite. It uses the phone's internet connection and the website's existing sign-in and server-side features. File selection is enabled for the website's admin upload forms.
+## Download for testing
 
-## Build
+- **[Download the latest Android APK](https://github.com/KING007-gif-cybeR/Vbooks/releases/download/android-demo-latest/app-debug.apk)**
+- [Open the GitHub release page](https://github.com/KING007-gif-cybeR/Vbooks/releases/tag/android-demo-latest)
 
-From the repository root, with JDK 17, Android SDK and Gradle 8.7 installed:
+Install the APK on an Android phone. If Android asks, allow your browser or file manager to install apps from that source. This is a debug/test build, not a Play Store release.
+
+## App experience
+
+- Branded Timbuktu Books launch screen and app icon
+- Loading progress indicator
+- Friendly retry screen for offline or unavailable website
+- Secure HTTPS-only navigation; external sites open in the browser
+- Android file picker for website cover and PDF upload forms
+- Secure downloads for HTTPS book files, with Android download notifications
+- Android back navigation and saved WebView state
+
+## Build locally
+
+Requirements: JDK 17, Android SDK Platform 35 and Gradle 8.7.
+
+From the repository root:
 
 ```sh
 gradle -p android :app:assembleDebug
 ```
 
 APK output:
+
 `android/app/build/outputs/apk/debug/app-debug.apk`
 
-## Automated APK
+## Automated builds
 
-GitHub Actions builds the debug APK when Android files change or when manually started from the Actions tab. The workflow keeps a 90-day build artifact and updates the GitHub release named `android-demo-latest`.
+GitHub Actions builds the APK for pull requests that change Android files and for changes merged to `main`. Pull-request builds are available as 90-day workflow artifacts. A successful build on `main` also updates the public `android-demo-latest` GitHub release.
 
-## Install on Android
+## Important limitations
 
-Download `app-debug.apk` from the latest `Timbuktu Android Demo APK` release, open it on the Android phone, and allow installation from that source if Android asks. This is a debug/demo APK, not a Play Store release.
-
-The app loads the production website, so availability depends on the Render service and internet access. Do not put credentials or Supabase secret/service-role keys in this Android project.
+This is a WebView app: it needs internet access and the Timbuktu Books website to be online. It does not provide offline reading or native book storage. The app is a testing build and has not been signed for Play Store distribution.
