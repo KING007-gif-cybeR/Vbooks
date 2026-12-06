@@ -32,7 +32,6 @@ app.config["MAX_CONTENT_LENGTH"] = 55 * 1024 * 1024
 # Flask can issue Secure cookies while the public connection remains HTTPS.
 app.wsgi_app = ProxyFix(app.wsgi_app, x_proto=1)
 app.config.update(
-    SESSION_COOKIE_SECURE=True,
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_SECURE=os.getenv("SESSION_COOKIE_SECURE", "true").lower() == "true",
@@ -247,6 +246,7 @@ def login():
             p = db.table("profiles").select("full_name,role").eq("id", r.user.id).maybe_single().execute().data or {}
             session["user"] = {"id": r.user.id, "email": r.user.email, "name": p.get("full_name", ""), "role": p.get("role", "customer")}
             store_access_token(r.session.access_token)
+            session.pop("_csrf_token", None)
             flash("Welcome back.", "success")
             return redirect(url_for("admin_books") if p.get("role") == "admin" and request.args.get("next") == "admin" else url_for("index"))
         except Exception:
