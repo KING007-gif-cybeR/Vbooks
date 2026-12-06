@@ -95,7 +95,7 @@ def send_order_notifications(order, customer, shipping):
         title = str(item.get("title_snapshot") or "Book")
         quantity = item.get("quantity", 1)
         item_lines.append(f"{title} × {quantity}")
-    items_text = "\\n".join(item_lines) if item_lines else "Your order is recorded in your account."
+    items_text = "\n".join(item_lines) if item_lines else "Your order is recorded in your account."
     safe_items = "".join(
         f"<li>{html.escape(str(item.get('title_snapshot') or 'Book'))} × {html.escape(str(item.get('quantity', 1)))}</li>"
         for item in items
@@ -107,9 +107,9 @@ def send_order_notifications(order, customer, shipping):
     address = str((shipping or {}).get("address", ""))
     phone = str((shipping or {}).get("phone", ""))
     customer_text = (
-        f"Hello {customer_name},\\n\\nYour Timbuktu Books order has been placed.\\n"
-        f"Order: {order_id or 'See order history'}\\nTotal: {amount_text}\\n"
-        f"Items:\\n{items_text}\\n\\nYou can view updates in your account's My orders page."
+        f"Hello {customer_name},\n\nYour Timbuktu Books order has been placed.\n"
+        f"Order: {order_id or 'See order history'}\nTotal: {amount_text}\n"
+        f"Items:\n{items_text}\n\nYou can view updates in your account's My orders page."
     )
     customer_html = (
         f"<p>Hello {html.escape(customer_name)},</p><p>Your Timbuktu Books order has been placed.</p>"
@@ -121,9 +121,9 @@ def send_order_notifications(order, customer, shipping):
 
     if ORDER_NOTIFICATION_EMAIL:
         store_text = (
-            f"A new Timbuktu Books order was placed.\\nOrder: {order_id or 'See Supabase orders'}\\n"
-            f"Customer: {customer_name} ({customer_email})\\nTotal: {amount_text}\\n"
-            f"Items:\\n{items_text}\\nDelivery address: {address}\\nPhone: {phone}"
+            f"A new Timbuktu Books order was placed.\nOrder: {order_id or 'See Supabase orders'}\n"
+            f"Customer: {customer_name} ({customer_email})\nTotal: {amount_text}\n"
+            f"Items:\n{items_text}\nDelivery address: {address}\nPhone: {phone}"
         )
         store_html = (
             f"<p>A new Timbuktu Books order was placed.</p><p><strong>Order:</strong> {safe_order_id}"
