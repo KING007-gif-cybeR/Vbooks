@@ -1,5 +1,10 @@
 import os
 import uuid
+import base64
+import hashlib
+import hmac
+import secrets
+from cryptography.fernet import Fernet, InvalidToken
 import mimetypes
 import urllib.request
 import urllib.error
@@ -13,16 +18,23 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 
 load_dotenv()
 app = Flask(__name__)
-app.secret_key = os.getenv("FLASK_SECRET_KEY", "dev-only-change-me")
+_secret = os.getenv("FLASK_SECRET_KEY")
+if not _secret:
+    if os.getenv("RENDER") == "true" or os.getenv("FLASK_ENV") == "production":
+        raise RuntimeError("FLASK_SECRET_KEY must be configured in production.")
+    _secret = "local-development-only-change-me"
+app.secret_key = _secret
+_token_key = base64.urlsafe_b64encode(hashlib.sha256((_secret + ":timbuktu-session-token").encode()).digest())
+_token_cipher = Fernet(_token_key)
 app.config["MAX_CONTENT_LENGTH"] = 55 * 1024 * 1024
 
 # Render terminates TLS at its edge proxy. Trust only the forwarded scheme so
 # Flask can issue Secure cookies while the public connection remains HTTPS.
 app.wsgi_app = ProxyFix(app.wsgi_app, x_proto=1)
 app.config.update(
-    SESSION_COOKIE_SECURE=True,
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_COOKIE_SECURE=os.getenv("SESSION_COOKIE_SECURE", "true").lower() == "true",
 )
 
 @app.after_request
@@ -50,6 +62,41 @@ PDF_BUCKET = "digital-books"
 MAX_PDF_SIZE = 50 * 1024 * 1024
 ALLOWED_COVERS = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}
 
+def store_access_token(token):
+    session["access_token_enc"] = _token_cipher.encrypt(token.encode()).decode()
+    session.pop("access_token", None)
+
+
+def get_access_token():
+    encrypted = session.get("access_token_enc")
+    if not encrypted:
+        session.pop("access_token", None)
+        return None
+    try:
+        return _token_cipher.decrypt(encrypted.encode()).decode()
+    except (InvalidToken, ValueError, TypeError):
+        session.clear()
+        return None
+
+
+def csrf_token():
+    token = session.get("_csrf_token")
+    if not token:
+        token = secrets.token_urlsafe(32)
+        session["_csrf_token"] = token
+    return token
+
+
+@app.before_request
+def protect_state_changing_requests():
+    if request.method == "POST":
+        supplied = request.form.get("_csrf_token") or request.headers.get("X-CSRF-Token", "")
+        expected = session.get("_csrf_token", "")
+        if not expected or not supplied or not hmac.compare_digest(supplied, expected):
+            from flask import abort
+            abort(400, description="The form security token is missing or expired. Please refresh and try again.")
+
+
 def ready(fn):
     @wraps(fn)
     def run(*args, **kwargs):
@@ -62,7 +109,7 @@ def admin(fn):
     @wraps(fn)
     def run(*args, **kwargs):
         current = session.get("user")
-        token = session.get("access_token")
+        token = get_access_token()
         if not current or not token:
             flash("Please sign in with your administrator account.", "warning")
             return redirect(url_for("login", next="admin"))
@@ -97,7 +144,7 @@ def upload_cover(file):
         raise ValueError("The selected file does not match its image type.")
     extension = ALLOWED_COVERS[content_type]
     path = f"covers/{uuid.uuid4().hex}{extension}"
-    token = session.get("access_token")
+    token = get_access_token()
     endpoint = f"{SUPABASE_URL}/storage/v1/object/{COVER_BUCKET}/{quote(path, safe='/')}"
     req = urllib.request.Request(
         endpoint, data=data, method="POST",
@@ -128,7 +175,7 @@ def upload_digital_pdf(file, book_id):
     path = f"{book_id}/book.pdf"
     endpoint = f"{SUPABASE_URL}/storage/v1/object/{PDF_BUCKET}/{quote(path, safe='/')}"
     req = urllib.request.Request(endpoint, data=data, method="POST",
-        headers={"apikey": SUPABASE_KEY, "Authorization": f"Bearer {session.get('access_token')}",
+        headers={"apikey": SUPABASE_KEY, "Authorization": f"Bearer {get_access_token()}",
                  "Content-Type": "application/pdf", "x-upsert": "true"})
     try:
         with urllib.request.urlopen(req, timeout=120) as response:
@@ -141,7 +188,7 @@ def upload_digital_pdf(file, book_id):
 
 @app.context_processor
 def globals():
-    return {"user": session.get("user"), "cart_count": sum(x["quantity"] for x in session.get("cart", []))}
+    return {"user": session.get("user"), "cart_count": sum(x["quantity"] for x in session.get("cart", [])), "csrf_token": csrf_token}
 
 @app.get("/")
 @ready
@@ -198,14 +245,15 @@ def login():
             db.postgrest.auth(r.session.access_token)
             p = db.table("profiles").select("full_name,role").eq("id", r.user.id).maybe_single().execute().data or {}
             session["user"] = {"id": r.user.id, "email": r.user.email, "name": p.get("full_name", ""), "role": p.get("role", "customer")}
-            session["access_token"] = r.session.access_token
+            store_access_token(r.session.access_token)
+            session.pop("_csrf_token", None)
             flash("Welcome back.", "success")
             return redirect(url_for("admin_books") if p.get("role") == "admin" and request.args.get("next") == "admin" else url_for("index"))
         except Exception:
             flash("Sign-in failed. Check your email and password.", "danger")
     return render_template("auth.html", mode="Sign in", next=request.args.get("next", ""))
 
-@app.get("/logout")
+@app.post("/logout")
 def logout():
     session.clear()
     return redirect(url_for("index"))
@@ -250,7 +298,7 @@ def checkout():
     if request.method == "POST":
         payload = [{"book_id": x["book_id"], "quantity": x["quantity"]} for x in items]
         try:
-            db.postgrest.auth(session["access_token"])
+            db.postgrest.auth(get_access_token())
             db.rpc("place_order", {"p_items": payload, "p_shipping_name": request.form["name"],
                 "p_shipping_address": {"address": request.form["address"], "phone": request.form.get("phone", "")}}).execute()
             session["cart"] = []
@@ -265,7 +313,7 @@ def checkout():
 def orders():
     if not session.get("user"):
         return redirect(url_for("login"))
-    db.postgrest.auth(session["access_token"])
+    db.postgrest.auth(get_access_token())
     rows = db.table("orders").select("*,order_items(*,books(id,title,pdf_path))").eq("user_id", session["user"]["id"]).order("created_at", desc=True).execute().data
     return render_template("orders.html", orders=rows)
 
@@ -273,7 +321,7 @@ def orders():
 @ready
 def download_digital_book(book_id):
     current = session.get("user")
-    token = session.get("access_token")
+    token = get_access_token()
     if not current or not token:
         return redirect(url_for("login"))
     try:
@@ -305,7 +353,7 @@ def download_digital_book(book_id):
 @ready
 @admin
 def admin_books():
-    db.postgrest.auth(session["access_token"])
+    db.postgrest.auth(get_access_token())
     cats = db.table("categories").select("*").order("name").execute().data
     if request.method == "POST":
         try:
@@ -330,7 +378,7 @@ def admin_books():
 @ready
 @admin
 def edit_book(book_id):
-    db.postgrest.auth(session["access_token"])
+    db.postgrest.auth(get_access_token())
     book = db.table("books").select("*").eq("id", book_id).maybe_single().execute().data
     if not book:
         return render_template("404.html"), 404
@@ -356,7 +404,7 @@ def edit_book(book_id):
 @ready
 @admin
 def delete_book(book_id):
-    db.postgrest.auth(session["access_token"])
+    db.postgrest.auth(get_access_token())
     # Soft-delete so historic order items and invoices keep their book reference.
     db.table("books").update({"is_active": False}).eq("id", book_id).execute()
     flash("Book removed from the public catalogue.", "success")
