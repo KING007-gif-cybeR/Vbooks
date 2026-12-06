@@ -6,6 +6,8 @@ import logging
 import mimetypes
 import urllib.request
 import urllib.error
+import smtplib
+from email.message import EmailMessage
 from functools import wraps
 from urllib.parse import quote
 from flask import Flask, render_template, request, redirect, url_for, session, flash
@@ -52,11 +54,35 @@ db = create_client(SUPABASE_URL, SUPABASE_KEY) if SUPABASE_URL and SUPABASE_KEY 
 RESEND_API_KEY = os.getenv("RESEND_API_KEY", "").strip()
 EMAIL_FROM = os.getenv("EMAIL_FROM", "").strip()
 ORDER_NOTIFICATION_EMAIL = os.getenv("ORDER_NOTIFICATION_EMAIL", "").strip()
+SMTP_HOST = os.getenv("SMTP_HOST", "smtp.gmail.com").strip()
+SMTP_PORT = int(os.getenv("SMTP_PORT", "465"))
+SMTP_USERNAME = os.getenv("SMTP_USERNAME", "").strip()
+SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "").strip()
 
 def send_transactional_email(to_email, subject, text_body, html_body):
-    """Send email through Resend. Missing configuration is a safe no-op."""
-    if not (RESEND_API_KEY and EMAIL_FROM and to_email):
-        logging.warning("Order email not sent: configure RESEND_API_KEY, EMAIL_FROM and recipient.")
+    """Send through Gmail SMTP when configured, otherwise use Resend."""
+    if not to_email:
+        return False
+
+    # Gmail SMTP uses a Google App Password, never the account's normal password.
+    if SMTP_USERNAME and SMTP_PASSWORD:
+        message = EmailMessage()
+        message["Subject"] = subject
+        message["From"] = EMAIL_FROM or f"Timbuktu Books <{SMTP_USERNAME}>"
+        message["To"] = to_email
+        message.set_content(text_body)
+        message.add_alternative(html_body, subtype="html")
+        try:
+            with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, timeout=20) as smtp:
+                smtp.login(SMTP_USERNAME, SMTP_PASSWORD)
+                smtp.send_message(message)
+            return True
+        except (smtplib.SMTPException, OSError):
+            logging.exception("Gmail SMTP email delivery failed.")
+            return False
+
+    if not (RESEND_API_KEY and EMAIL_FROM):
+        logging.warning("Order email not sent: configure Gmail SMTP credentials or Resend.")
         return False
     payload = json.dumps({
         "from": EMAIL_FROM,
@@ -78,7 +104,7 @@ def send_transactional_email(to_email, subject, text_body, html_body):
         with urllib.request.urlopen(req, timeout=15) as response:
             return 200 <= response.status < 300
     except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError):
-        logging.exception("Transactional email delivery failed.")
+        logging.exception("Resend email delivery failed.")
         return False
 
 def send_order_notifications(order, customer, shipping):
