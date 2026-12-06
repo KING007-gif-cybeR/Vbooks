@@ -26,4 +26,4 @@ The existing project already contains profiles, categories, books, orders, order
 Set profiles.role='admin' for a trusted user's auth UUID from the Supabase SQL editor. Public signup cannot grant admin rights.
 
 ## Deploy
-Run gunicorn app:app and configure the environment variables in your hosting provider. Payment gateway, image-upload UI, shipping calculation, notifications, automated tests and production security review remain follow-up work.
+Run gunicorn app:app and configure the environment variables in your hosting provider. Payment gateway, image-upload UI, shipping calculation, automated tests and production security review remain follow-up work. Order email notifications use Resend: set RESEND_API_KEY, EMAIL_FROM (a sender on a verified Resend domain), and ORDER_NOTIFICATION_EMAIL in the hosting environment. The buyer receives a confirmation at their signed-in account email; the store inbox receives a new-order alert. Email delivery is best-effort and does not undo a successfully placed order. Never commit API keys.
