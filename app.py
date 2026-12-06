@@ -1,5 +1,8 @@
 import os
 import uuid
+import json
+import html
+import logging
 import mimetypes
 import urllib.request
 import urllib.error
@@ -45,6 +48,92 @@ def apply_security_headers(response):
 SUPABASE_URL = os.getenv("SUPABASE_URL", "").rstrip("/")
 SUPABASE_KEY = os.getenv("SUPABASE_ANON_KEY")
 db = create_client(SUPABASE_URL, SUPABASE_KEY) if SUPABASE_URL and SUPABASE_KEY else None
+
+RESEND_API_KEY = os.getenv("RESEND_API_KEY", "").strip()
+EMAIL_FROM = os.getenv("EMAIL_FROM", "").strip()
+ORDER_NOTIFICATION_EMAIL = os.getenv("ORDER_NOTIFICATION_EMAIL", "").strip()
+
+def send_transactional_email(to_email, subject, text_body, html_body):
+    """Send email through Resend. Missing configuration is a safe no-op."""
+    if not (RESEND_API_KEY and EMAIL_FROM and to_email):
+        logging.warning("Order email not sent: configure RESEND_API_KEY, EMAIL_FROM and recipient.")
+        return False
+    payload = json.dumps({
+        "from": EMAIL_FROM,
+        "to": [to_email],
+        "subject": subject,
+        "text": text_body,
+        "html": html_body,
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        "https://api.resend.com/emails",
+        data=payload,
+        method="POST",
+        headers={
+            "Authorization": f"Bearer {RESEND_API_KEY}",
+            "Content-Type": "application/json",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=15) as response:
+            return 200 <= response.status < 300
+    except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError):
+        logging.exception("Transactional email delivery failed.")
+        return False
+
+def send_order_notifications(order, customer, shipping):
+    """Send a receipt to the buyer and a new-order alert to the store inbox."""
+    order_id = str(order.get("id", ""))
+    amount = order.get("total_amount")
+    try:
+        amount_text = f"R {float(amount):.2f}"
+    except (TypeError, ValueError):
+        amount_text = "See your order history"
+    items = order.get("order_items") or []
+    item_lines = []
+    for item in items:
+        title = str(item.get("title_snapshot") or "Book")
+        quantity = item.get("quantity", 1)
+        item_lines.append(f"{title} × {quantity}")
+    items_text = "\\n".join(item_lines) if item_lines else "Your order is recorded in your account."
+    safe_items = "".join(
+        f"<li>{html.escape(str(item.get('title_snapshot') or 'Book'))} × {html.escape(str(item.get('quantity', 1)))}</li>"
+        for item in items
+    ) or "<li>See your order history for details.</li>"
+    safe_order_id = html.escape(order_id or "New order")
+    safe_amount = html.escape(amount_text)
+    customer_email = customer.get("email", "").strip()
+    customer_name = customer.get("name") or "Customer"
+    address = str((shipping or {}).get("address", ""))
+    phone = str((shipping or {}).get("phone", ""))
+    customer_text = (
+        f"Hello {customer_name},\\n\\nYour Timbuktu Books order has been placed.\\n"
+        f"Order: {order_id or 'See order history'}\\nTotal: {amount_text}\\n"
+        f"Items:\\n{items_text}\\n\\nYou can view updates in your account's My orders page."
+    )
+    customer_html = (
+        f"<p>Hello {html.escape(customer_name)},</p><p>Your Timbuktu Books order has been placed.</p>"
+        f"<p><strong>Order:</strong> {safe_order_id}<br><strong>Total:</strong> {safe_amount}</p>"
+        f"<ul>{safe_items}</ul><p>View updates in your account's My orders page.</p>"
+    )
+    if customer_email:
+        send_transactional_email(customer_email, "Timbuktu Books order confirmation", customer_text, customer_html)
+
+    if ORDER_NOTIFICATION_EMAIL:
+        store_text = (
+            f"A new Timbuktu Books order was placed.\\nOrder: {order_id or 'See Supabase orders'}\\n"
+            f"Customer: {customer_name} ({customer_email})\\nTotal: {amount_text}\\n"
+            f"Items:\\n{items_text}\\nDelivery address: {address}\\nPhone: {phone}"
+        )
+        store_html = (
+            f"<p>A new Timbuktu Books order was placed.</p><p><strong>Order:</strong> {safe_order_id}"
+            f"<br><strong>Customer:</strong> {html.escape(customer_name)} ({html.escape(customer_email)})"
+            f"<br><strong>Total:</strong> {safe_amount}</p><ul>{safe_items}</ul>"
+            f"<p><strong>Delivery address:</strong><br>{html.escape(address)}"
+            f"<br><strong>Phone:</strong> {html.escape(phone)}</p>"
+        )
+        send_transactional_email(ORDER_NOTIFICATION_EMAIL, "New Timbuktu Books order", store_text, store_html)
+
 COVER_BUCKET = "book-covers"
 PDF_BUCKET = "digital-books"
 MAX_PDF_SIZE = 50 * 1024 * 1024
@@ -251,10 +340,31 @@ def checkout():
         payload = [{"book_id": x["book_id"], "quantity": x["quantity"]} for x in items]
         try:
             db.postgrest.auth(session["access_token"])
-            db.rpc("place_order", {"p_items": payload, "p_shipping_name": request.form["name"],
+            result = db.rpc("place_order", {"p_items": payload, "p_shipping_name": request.form["name"],
                 "p_shipping_address": {"address": request.form["address"], "phone": request.form.get("phone", "")}}).execute()
+            # The order is committed before notification delivery. Email failures must
+            # never make a customer retry checkout and accidentally create a second order.
+            try:
+                returned = result.data
+                returned_id = returned.get("id") if isinstance(returned, dict) else None
+                if isinstance(returned, list) and returned and isinstance(returned[0], dict):
+                    returned_id = returned[0].get("id")
+                order_query = db.table("orders").select("*,order_items(*)").eq("user_id", session["user"]["id"])
+                if returned_id:
+                    order_query = order_query.eq("id", returned_id)
+                order_rows = order_query.order("created_at", desc=True).limit(1).execute().data or []
+                if order_rows:
+                    send_order_notifications(
+                        order_rows[0],
+                        session.get("user", {}),
+                        {"address": request.form.get("address", ""), "phone": request.form.get("phone", "")},
+                    )
+                else:
+                    logging.warning("Order was placed, but its details could not be loaded for email.")
+            except Exception:
+                logging.exception("Order was placed, but notification processing failed.")
             session["cart"] = []
-            flash("Order placed.", "success")
+            flash("Order placed. Check your email for confirmation.", "success")
             return redirect(url_for("orders"))
         except Exception:
             flash("Order could not be placed. Check stock and try again.", "danger")
