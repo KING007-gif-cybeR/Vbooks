@@ -2,6 +2,14 @@
 
 Flask bookstore using the existing Supabase project xeesaugccxhqephesdrh (eu-west-1). Features: catalogue, categories, search, Supabase Auth sign-up/sign-in, shopping bag, checkout via existing place_order RPC, order history and admin book creation.
 
+## Try the Android demo
+
+**[Download the Timbuktu Books Android APK](https://github.com/KING007-gif-cybeR/Vbooks/releases/download/android-demo-latest/app-debug.apk)**
+
+[View all Android demo release details](https://github.com/KING007-gif-cybeR/Vbooks/releases/tag/android-demo-latest).
+
+This is a demo Android WebView app that opens the Timbuktu Books website. It requires an internet connection and is not an offline/native reading app or a Play Store release. Android may ask you to allow installation from your browser or file manager. Only install APKs you trust.
+
 ## Run locally
 1. Python 3.11+
 2. Create and activate a virtual environment.
