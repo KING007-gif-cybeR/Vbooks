@@ -39,15 +39,14 @@ class SessionSecurityTests(unittest.TestCase):
         self.assertEqual(application.csrf_token(), first)
 
     def test_post_without_csrf_token_is_rejected(self):
-        with self.assertRaises(BadRequest):
-            application.protect_state_changing_requests()
+        with application.app.test_request_context("/", method="POST"):
+            with self.assertRaises(BadRequest):
+                application.protect_state_changing_requests()
 
     def test_post_with_valid_csrf_token_is_accepted(self):
         token = "test-csrf-token"
-        session["_csrf_token"] = token
-        # The request context in setUp is GET; create a POST context for this check.
-        self.context.pop()
         with application.app.test_request_context("/", method="POST", data={"_csrf_token": token}):
+            session["_csrf_token"] = token
             application.protect_state_changing_requests()
 
 
