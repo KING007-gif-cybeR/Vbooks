@@ -24,8 +24,33 @@ The storefront is for readers. Administrator access is checked by the server; th
 - Server-verified administrator access using the existing authenticated session.
 - View catalogue records and dashboard counts.
 - Add books through the protected admin API.
+- Upload or replace a book PDF from its catalogue row, or attach a PDF while creating a new title. Uploads are limited to 25 MB and stored in the private Supabase Storage `digital-books` bucket.
 
-The current admin workspace does **not** yet include order management, editing/deleting books, PDF or cover-file upload, sales reporting, or payment-gateway integration.
+The admin workspace does **not** yet include order management, editing/deleting books, cover-file upload, sales reporting, or payment-gateway integration.
+
+## Supabase PDF storage setup
+
+Before the first upload, create a **private** Supabase Storage bucket named `digital-books`. The Worker uploads using the signed-in administrator's Supabase session; no service-role key is exposed in the browser or Worker.
+
+In Supabase SQL Editor, add an object-insert policy for administrators (review against your existing policies before applying):
+
+```sql
+create policy "Admins can upload digital book PDFs"
+on storage.objects
+for insert
+to authenticated
+with check (
+  bucket_id = 'digital-books'
+  and exists (
+    select 1
+    from public.profiles
+    where profiles.id = (select auth.uid())
+      and profiles.role = 'admin'
+  )
+);
+```
+
+Also ensure your existing Row Level Security policy on `public.books` permits administrators to update their own book row's `pdf_path`. The upload endpoint is `POST /api/admin/books/:bookId/pdf` using multipart field `pdf`, with a 25 MB limit. Customer downloads continue to use short-lived signed URLs after the existing paid-order ownership check. If uploads return a permission error, check the private bucket and Storage/table RLS policies.
 
 ## Android demo app
 
