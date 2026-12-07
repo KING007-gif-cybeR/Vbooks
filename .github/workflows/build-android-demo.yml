@@ -40,6 +40,7 @@ jobs:
           path: android/app/build/outputs/apk/debug/app-debug.apk
           retention-days: 90
       - name: Publish APK to GitHub demo release
+        if: github.ref == 'refs/heads/cloudflare/workers-migration'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
