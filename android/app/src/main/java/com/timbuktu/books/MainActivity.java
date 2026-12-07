@@ -15,7 +15,7 @@ import android.widget.Toast;
 
 public class MainActivity extends Activity {
     private static final int FILE_CHOOSER_REQUEST = 4107;
-    private static final String HOME = "https://timbuktu-books.onrender.com/";
+    private static final String HOME = "https://timbuktu-books.baloyisello48.workers.dev/";
     private WebView webView;
     private ValueCallback<Uri[]> fileCallback;
 
@@ -38,7 +38,7 @@ public class MainActivity extends Activity {
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
                 return !"https".equalsIgnoreCase(uri.getScheme())
-                    || !"timbuktu-books.onrender.com".equalsIgnoreCase(uri.getHost());
+                    || !"timbuktu-books.baloyisello48.workers.dev".equalsIgnoreCase(uri.getHost());
             }
         });
 
