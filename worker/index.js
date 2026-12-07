@@ -150,6 +150,25 @@ async function handleApi(request, env, url) {
       if (!signedUrl) throw new Error("Could not create a secure download link.");
       return Response.redirect(signedUrl.startsWith("http") ? signedUrl : env.SUPABASE_URL.replace(/\/$/, "") + "/storage/v1" + signedUrl, 302);
     }
+    const pdfUploadMatch = path.match(/^\/admin\/books\/([^/]+)\/pdf$/);
+    if (pdfUploadMatch && method === "POST") {
+      const user = await adminUser(request, env);
+      const bookId = decodeURIComponent(pdfUploadMatch[1]);
+      const length = Number(request.headers.get("Content-Length") || 0);
+      if (length > 26 * 1024 * 1024) return json({ error: "PDF is too large. Maximum size is 25 MB." }, 413);
+      const form = await request.formData();
+      const file = form.get("pdf");
+      if (!file || typeof file.arrayBuffer !== "function") return json({ error: "Choose a PDF file to upload." }, 400);
+      if (file.size > 25 * 1024 * 1024) return json({ error: "PDF is too large. Maximum size is 25 MB." }, 413);
+      if (file.type !== "application/pdf" && !String(file.name || "").toLowerCase().endsWith(".pdf")) return json({ error: "Only PDF files are accepted." }, 415);
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      if (new TextDecoder().decode(bytes.slice(0, 5)) !== "%PDF-") return json({ error: "The selected file is not a valid PDF." }, 415);
+      const objectPath = bookId + "/" + Date.now() + "-" + crypto.randomUUID() + ".pdf";
+      await sb(env, "/storage/v1/object/digital-books/" + objectPath.split("/").map(encodeURIComponent).join("/"), { method: "POST", token: user.token, body: bytes, headers: { "Content-Type": "application/pdf", "x-upsert": "false" } });
+      const updated = await sb(env, "/rest/v1/books?id=eq." + encodeURIComponent(bookId), { method: "PATCH", token: user.token, headers: { Prefer: "return=representation" }, body: { pdf_path: objectPath } });
+      if (!updated?.length) throw Object.assign(new Error("PDF uploaded but the book record could not be updated."), { status: 500 });
+      return json({ ok: true, pdf_path: objectPath, book: updated[0] });
+    }
     if (path === "/admin/books" && method === "GET") {
       const user = await adminUser(request, env);
       const books = await sb(env, "/rest/v1/books?select=*,categories(name)&order=created_at.desc", { token: user.token });
