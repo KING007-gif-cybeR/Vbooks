@@ -1,29 +1,84 @@
 # Timbuktu Books
 
-Flask bookstore using the existing Supabase project xeesaugccxhqephesdrh (eu-west-1). Features: catalogue, categories, search, Supabase Auth sign-up/sign-in, shopping bag, checkout via existing place_order RPC, order history and admin book creation.
+Timbuktu Books is an online bookstore with a reader storefront and a separate, protected administrator workspace. The production web app is hosted on **Cloudflare Workers** and uses the existing **Supabase** project for authentication and bookstore data.
 
-## Try the Android demo
+## Live app
 
-**[Download the Timbuktu Books Android APK](https://github.com/KING007-gif-cybeR/Vbooks/releases/download/android-demo-latest/app-debug.apk)**
+- **Storefront:** https://timbuktu-books.baloyisello48.workers.dev/
+- **Administrator workspace:** https://timbuktu-books.baloyisello48.workers.dev/admin.html
+- **Health check:** https://timbuktu-books.baloyisello48.workers.dev/api/health
+- **GitHub repository:** https://github.com/KING007-gif-cybeR/Vbooks
 
-[View all Android demo release details](https://github.com/KING007-gif-cybeR/Vbooks/releases/tag/android-demo-latest).
+The storefront is for readers. Administrator access is checked by the server; the admin page revalidates the signed-in session and admin role before loading protected catalogue data. Do not share administrator credentials.
 
-This is a demo Android WebView app that opens the Timbuktu Books website. It requires an internet connection and is not an offline/native reading app or a Play Store release. Android may ask you to allow installation from your browser or file manager. Only install APKs you trust.
+## Features
 
-## Run locally
-1. Python 3.11+
-2. Create and activate a virtual environment.
-3. pip install -r requirements.txt
-4. Copy .env.example to .env and set SUPABASE_URL, SUPABASE_ANON_KEY, and a strong FLASK_SECRET_KEY.
-5. python app.py
+### Reader storefront
+- Browse the active book catalogue and categories.
+- Create an account and sign in with Supabase Auth.
+- Add books to the shopping bag and submit checkout.
+- View order history and access eligible purchased-book downloads.
 
-Never put the Supabase service-role/secret key in this app or commit .env.
+### Administrator workspace
+- Separate `/admin.html` dashboard.
+- Server-verified administrator access using the existing authenticated session.
+- View catalogue records and dashboard counts.
+- Add books through the protected admin API.
 
-## Supabase
-The existing project already contains profiles, categories, books, orders, order_items, cart_items and the public book-covers bucket. The app expects the existing place_order RPC. Review its SECURITY DEFINER exposure and ownership checks before production.
+The current admin workspace does **not** yet include order management, editing/deleting books, PDF or cover-file upload, sales reporting, or payment-gateway integration.
 
-## Admin
-Set profiles.role='admin' for a trusted user's auth UUID from the Supabase SQL editor. Public signup cannot grant admin rights.
+## Android demo app
 
-## Deploy
-Run gunicorn app:app and configure the environment variables in your hosting provider. Payment gateway, image-upload UI, shipping calculation, automated tests and production security review remain follow-up work. Order email notifications support Gmail SMTP or Resend. For Gmail, use petersello224@gmail.com as SMTP_USERNAME and ORDER_NOTIFICATION_EMAIL, with SMTP_HOST=smtp.gmail.com, SMTP_PORT=465, and SMTP_PASSWORD set to a Google App Password generated for that same Gmail account (not your normal Gmail password). The buyer receives a confirmation at their signed-in account email; the store inbox receives a new-order alert. Gmail SMTP is used when its username and password are configured; otherwise the app can use Resend with RESEND_API_KEY and EMAIL_FROM on a verified sending domain. Email delivery is best-effort and does not undo a successfully placed order. Never commit credentials.
+**[Download the latest Timbuktu Books APK](https://github.com/KING007-gif-cybeR/Vbooks/releases/download/android-demo-latest/app-debug.apk)**
+
+[View the Android demo release](https://github.com/KING007-gif-cybeR/Vbooks/releases/tag/android-demo-latest).
+
+The Android app is a WebView companion for the live Cloudflare-hosted storefront. It requires an internet connection; it is not an offline reader, a native rewrite, or a Play Store release. It is currently distributed as a debug/demo APK. Install only APKs obtained from this repository's release page.
+
+GitHub Actions rebuilds the APK when files under `android/` change or when the Android workflow is manually run. The workflow uploads a 90-day build artifact and refreshes the `android-demo-latest` GitHub release.
+
+## Technology
+
+- Cloudflare Workers and Wrangler for the production web/API deployment.
+- Static storefront and admin assets in `public/`.
+- Worker API and authentication/session checks in `worker/index.js`.
+- Supabase Auth and database for users, profiles, books, categories, carts and orders.
+- Android WebView wrapper in `android/`.
+
+## Deploy the web app
+
+The production deployment is automated by [GitHub Actions](https://github.com/KING007-gif-cybeR/Vbooks/actions) when changes are pushed to the `cloudflare/workers-migration` branch.
+
+For local development:
+
+1. Install Node.js 22 or later.
+2. Run `npm install`.
+3. Configure the required Cloudflare credentials and Worker secrets in your local Wrangler environment. The Worker needs `SUPABASE_URL` and `SUPABASE_ANON_KEY`; never use or expose a Supabase service-role key in the browser or Android app.
+4. Run `npm run check` to syntax-check the Worker.
+5. Run `npm run dev` to start the local Worker development server.
+6. Deploy with `npm run deploy` only when you intend to publish the current code.
+
+The GitHub deployment workflow reads `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `SUPABASE_URL`, and `SUPABASE_ANON_KEY` from repository Actions secrets and configures the Worker secrets before deployment. Never commit credentials, `.env` files, or secret keys.
+
+## Android build
+
+The automated build is defined in `.github/workflows/build-android-demo.yml`. It uses JDK 17, Android SDK 35 and Gradle 8.7.
+
+To build locally with those tools installed:
+
+```sh
+gradle -p android :app:assembleDebug
+```
+
+The APK is written to:
+
+```
+android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+## Important scope and production notes
+
+- Checkout uses the existing Supabase `place_order` RPC. A successful order submission is not the same as a card payment; no payment gateway is currently integrated.
+- Email notifications are best-effort and depend on the configured email provider and credentials.
+- Protect admin accounts and review Supabase Row Level Security policies and RPC permissions before expanding production use.
+- Back up the Supabase database and test changes in a safe environment before deploying.
